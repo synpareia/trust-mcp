@@ -21,16 +21,26 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
 from synpareia_trust_mcp.tools import directory
 
+if TYPE_CHECKING:
+    from synpareia_trust_mcp.app import AppContext
+
 SRC = Path(directory.__file__)
 
 
-def _app(network_url: str | None) -> SimpleNamespace:
-    return SimpleNamespace(config=SimpleNamespace(network_url=network_url))
+def _app(network_url: str | None) -> AppContext:
+    """A structural stand-in: both helpers read exactly `app.config.network_url`.
+
+    The cast records that this is deliberately not an `AppContext` — building a real one
+    would drag in the whole app wiring, and these two helpers are being tested precisely
+    because they are pure functions of that one field.
+    """
+    return cast("AppContext", SimpleNamespace(config=SimpleNamespace(network_url=network_url)))
 
 
 class TestTheTwoHelpersHaveOppositeContracts:

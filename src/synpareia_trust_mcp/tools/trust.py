@@ -198,7 +198,18 @@ async def _lookup_tier3(app: AppContext, id_: str) -> tuple[list[TrustSignal], l
     config = app.config
     if config.network_url:
         providers.append("synpareia")
-        signals.extend(await query_synpareia_network(id_, config.network_url))
+        # Signed with the local identity — the read is anchored on the asker
+        # (see providers.query_synpareia_network). No key -> the provider
+        # answers with an honest `unavailable`, never a fabricated finding.
+        profile = app.profile_manager.profile
+        signals.extend(
+            await query_synpareia_network(
+                id_,
+                config.network_url,
+                asker_did=profile.id,
+                asker_private_key=profile.private_key,
+            )
+        )
     if config.moltrust_api_key:
         providers.append("moltrust")
         signals.extend(await query_moltrust(id_, config.moltrust_api_key))

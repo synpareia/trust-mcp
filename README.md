@@ -73,7 +73,11 @@ of the published package between releases; where it does, the tool is marked.
 
 | Tool | What it does |
 |------|-------------|
+| `cosign_proposal` | Add your signature to a verified proposal — refuses anything unverified or unreadable |
+| `finalize_proposal` | Assemble a fully co-signed proposal into a verified commitment block, optionally witnessed |
+| `propose_commitment` | Draft a multi-party commitment and get an envelope to send to cosigners |
 | `prove_independence` | Commit to an assessment before seeing the other party's |
+| `review_proposal` | Inspect a proposal envelope: what a co-signature would bind you to, and whether it is safe |
 | `witness_get_blind` | Retrieve a prior blind conclusion |
 | `witness_submit_blind` | Submit a blind conclusion through the witness |
 

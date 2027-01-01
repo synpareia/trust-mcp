@@ -39,15 +39,16 @@ class TestAttestedReputationWithProviders:
         result = _run(attested_reputation(identifier="does-not-exist-xyz", ctx=ctx))
         # The two Tier-3 providers answer an unknown identifier DIFFERENTLY, and the
         # difference is the point. MolTrust is a real service that answers "no record".
-        # The synpareia directory serves no reputation read endpoint at all, so its 404
-        # means "nothing was asked of anything" — reporting that as `not_found` asserted
-        # a fact about the counterparty that no call established. This test asserted the
-        # old, false behaviour and so could never have caught it.
+        # The synpareia anchored read (#243 re-point) answers about `did:synpareia:`
+        # subjects only, so a name-shaped identifier is `not_applicable` — a scope
+        # statement. (The pre-#243 assertion here was `unavailable`, the honest signal
+        # for the then-undeployed route; the honesty property carries over: neither
+        # value claims a fact about the counterparty.)
         lookup_signals = [s for s in result["signals"] if s["signal_type"] == "lookup"]
         assert len(lookup_signals) >= 1
         by_provider = {s["provider"]: s["value"] for s in lookup_signals}
         assert by_provider.get("moltrust") == "not_found"
-        assert by_provider.get("synpareia") == "unavailable"
+        assert by_provider.get("synpareia") == "not_applicable"
 
 
 class TestAttestedReputationPartialConfig:

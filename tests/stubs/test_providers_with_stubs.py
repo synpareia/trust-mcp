@@ -62,19 +62,51 @@ class TestMoltrustProvider:
 
 
 class TestSynpareiaNetworkProvider:
-    def test_high_confidence_signals(self, stub_providers) -> None:
-        signals = asyncio.run(
-            query_synpareia_network("alice", stub_providers["synpareia_network_url"])
-        )
-        # Every synpareia-network signal should be "high" confidence
-        # because it's backed by cryptographic interaction history.
-        for s in signals:
-            if s.signal_type not in ("error", "lookup"):
-                assert s.confidence == "high"
+    """The anchored read (v2) through the stub, signed with the test asker."""
 
-    def test_newcomer_returns_zero_interactions(self, stub_providers) -> None:
-        signals = asyncio.run(
-            query_synpareia_network("newcomer", stub_providers["synpareia_network_url"])
+    @staticmethod
+    def _ask(stub_providers, identifier):
+        from tests.stubs.fixtures import make_test_asker
+
+        asker_did, asker_key = make_test_asker()
+        return asyncio.run(
+            query_synpareia_network(
+                identifier,
+                stub_providers["synpareia_network_url"],
+                asker_did=asker_did,
+                asker_private_key=asker_key,
+            )
         )
-        interactions = next(s for s in signals if s.signal_type == "verified_interactions")
-        assert interactions.value["count"] == 0
+
+    def test_backed_subject_yields_high_confidence_anchored_signal(self, stub_providers) -> None:
+        from tests.stubs.synpareia_network import ALICE_DID
+
+        signals = self._ask(stub_providers, ALICE_DID)
+        assert len(signals) == 1
+        signal = signals[0]
+        assert signal.signal_type == "anchored_reputation"
+        assert signal.confidence == "high"
+        assert signal.value["magnitude"] == 0.78
+        assert signal.value["confidence"] == 4.2
+
+    def test_unbacked_subject_is_an_answer_not_an_absence(self, stub_providers) -> None:
+        """confidence 0.0 = nothing visible to the asker — never `not_found`."""
+        from tests.stubs.synpareia_network import NEWCOMER_DID
+
+        signals = self._ask(stub_providers, NEWCOMER_DID)
+        assert len(signals) == 1
+        assert signals[0].signal_type == "anchored_reputation"
+        assert signals[0].value == {"magnitude": 0.0, "confidence": 0.0}
+
+    def test_unknown_did_is_indistinguishable_from_unbacked(self, stub_providers) -> None:
+        """Enumeration defence: the route cannot be used to test DID existence."""
+        unknown = "did:synpareia:" + "f" * 64
+        signals = self._ask(stub_providers, unknown)
+        assert len(signals) == 1
+        assert signals[0].signal_type == "anchored_reputation"
+        assert signals[0].value == {"magnitude": 0.0, "confidence": 0.0}
+
+    def test_non_did_identifier_is_scoped_out(self, stub_providers) -> None:
+        signals = self._ask(stub_providers, "alice")
+        assert len(signals) == 1
+        assert signals[0].value == "not_applicable"

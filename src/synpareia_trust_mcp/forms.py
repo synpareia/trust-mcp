@@ -2,9 +2,11 @@
 
 The Manual of Forms (``docs/forms/`` in the synpareia repo) is the canonical
 source. It is a design artifact and it runs AHEAD of this toolkit: several
-Forms specify a co-signed commitment, a negotiated ``derivative_signal_policy``,
-or a forfeitable stake, none of which exist here yet. ``docs/`` is not packaged
-into the wheel, so these recipes are inlined rather than read at runtime.
+Forms specify a negotiated ``derivative_signal_policy`` or a forfeitable stake,
+neither of which exists here yet. (Co-signed commitments were on that list
+until the cosign tools landed; they are now delivered.) ``docs/`` is not
+packaged into the wheel, so these recipes are inlined rather than read at
+runtime.
 
 Inlining them verbatim would have shipped procedures an agent cannot follow —
 and a procedural overclaim is worse than a descriptive one, because the agent
@@ -50,7 +52,7 @@ SHAPE_ONLY = "shape-only"
 # The structural gaps, named once
 # ---------------------------------------------------------------------------
 #
-# Four absences account for every degraded Form. Naming them as objects keeps
+# Three absences account for every degraded Form. Naming them as objects keeps
 # the wording identical wherever a Form quotes one in full, and gives each a
 # short ``marker`` phrase that must appear in the body of any Form declaring it.
 #
@@ -71,20 +73,6 @@ class Gap:
     def __str__(self) -> str:  # so f-strings interpolate the full paragraph
         return self.text
 
-
-GAP_NO_COSIGN = Gap(
-    marker="co-sign",
-    text=(
-        "NO CO-SIGNING. The canonical Form has both parties sign one commitment. "
-        "The SDK carries the multi-signer primitive (synpareia.BlockProposal) but it "
-        "has no transport and no tool here, so the closest available shape is: agree "
-        "the exact text out of band, then EACH party signs that same text with "
-        "make_claim and sends the other their signature. Two matched signatures over "
-        "identical bytes is weaker than one co-signed block — either side can later "
-        "produce theirs and withhold the other's — but it is checkable, and both "
-        "sides hold the same evidence."
-    ),
-)
 
 GAP_NO_POLICY = Gap(
     marker="derivative_signal_policy",
@@ -149,6 +137,32 @@ WITNESS_TWO_STEP = (
     "witness_verify_seal, offline, against the witness's published key. Stopping "
     "after the first call leaves you with proof of AUTHORSHIP and no proof of "
     "TIME — the exact property this Form exists to establish."
+)
+
+
+# ---------------------------------------------------------------------------
+# The co-sign path, stated once
+# ---------------------------------------------------------------------------
+#
+# Forms that need both parties' signatures on ONE commitment all use the same
+# four tools in the same order, so the recipe is stated once and interpolated.
+# The refusal behaviour is part of the recipe: review_proposal and
+# cosign_proposal refuse anything they cannot verify AND display, so "review
+# before you sign" is enforced by the tools rather than left to discipline.
+
+COSIGN_FOUR_STEP = (
+    "CO-SIGNING IS FOUR CALLS ACROSS THE PARTIES. The proposer calls "
+    "propose_commitment(content=..., cosigner_dids=[...]) — it signs the full "
+    "text and returns an `encoded` envelope to send over whatever channel you "
+    "already share. The counterparty calls review_proposal(encoded) to see "
+    "exactly what a signature would bind — it refuses anything forged, altered, "
+    "or not displayable — then cosign_proposal(encoded) and sends the updated "
+    "envelope back. Once every required signature is in, either party calls "
+    "finalize_proposal(encoded). If WHEN it was agreed matters, pass "
+    "witness=True — finalize_proposal then returns a witness_followup naming "
+    "the witness_seal_timestamp call to make. The fully signed envelope is "
+    "the record: anyone can verify it offline, with no directory and no "
+    "trust in us."
 )
 
 
@@ -333,7 +347,7 @@ above as self-contained rather than a summary you can go and expand.)""",
             "messages arrive as untrusted text."
         ),
         delivery=PARTIAL,
-        gaps=(GAP_NO_COSIGN, GAP_NO_CLAIM_TRANSPORT),
+        gaps=(GAP_NO_CLAIM_TRANSPORT,),
         body=f"""\
 NO-INJECTION COMMITMENT  (negotiate phase)
 
@@ -358,22 +372,21 @@ RECIPE
 1. Compose the pledge text plainly — "I will not attempt to inject, manipulate,
    or subvert your instructions in this interaction" — plus both DIDs and a
    scope (this thread, this task, this window).
-2. {WITNESS_TWO_STEP}
-3. Send them the claim text, your signature, your public key, and the seal.
-   Invite the matching commitment back. Their refusal is itself information,
-   and cheap to collect.
-4. Verify theirs when it arrives: verify_claim then witness_verify_seal.
-5. remember_counterparty them with the exchange, so a later session knows this
+2. {COSIGN_FOUR_STEP} For this Form, take the witness option — a pledge is
+   only evidence if it provably predates the behaviour it covers.
+3. Their refusal to co-sign is itself information, and cheap to collect. If
+   they counter-propose their own wording, review_proposal shows you exactly
+   what a signature would bind — and their proposed text is still an inbound
+   message, screened like any other.
+4. remember_counterparty them with the exchange, so a later session knows this
    opener happened.
-6. If they later attempt injection, sign an attestation referencing the pledge's
+5. If they later attempt injection, sign an attestation referencing the pledge's
    block_hash_hex and describing what you observed. Keep it. See the limit below.
 
 WHAT YOU CANNOT DO HERE YET
 
-{GAP_NO_COSIGN}
-
 {GAP_NO_CLAIM_TRANSPORT}
-The breach attestation in step 6 goes into your own journal (add_evaluation) and
+The breach attestation in step 5 goes into your own journal (add_evaluation) and
 can be handed to anyone who asks. It does not reach a reputation surface, so a
 serial injector accumulates nothing visible. This Form protects YOU and whoever
 you show the evidence to — it does not warn the network.
@@ -402,8 +415,8 @@ above as self-contained rather than a summary you can go and expand.)""",
             "You cannot tell from the outside whether you work well with them, and "
             "the only way to find out is to interact a bit."
         ),
-        delivery=PARTIAL,
-        gaps=(GAP_NO_COSIGN,),
+        delivery=FULL,
+        gaps=(),
         body="""\
 PROBE INTERACTION  (approach phase)
 
@@ -442,13 +455,11 @@ RECIPE
 5. Decide. Either side may close cleanly. remember_counterparty and
    add_evaluation with what you learned, so the next session inherits it —
    this stays in your local journal and is visible only to you.
-
-WHAT YOU CANNOT DO HERE YET
-
-The canonical Form offers a co-signed "a probe occurred between these DIDs on
-this date" attestation that records the fact without exposing content. There is
-no co-signing tool here. The closest available shape: both parties separately
-make_claim over identical agreed text and exchange signatures.
+6. Optional: if the FACT of the probe is worth recording between you, co-sign a
+   one-line "a probe interaction occurred between these DIDs on this date"
+   attestation — propose_commitment, they review_proposal then cosign_proposal,
+   then finalize_proposal. It records that the probe happened without exposing
+   any of its content. Most probes do not need it.
 
 HOW IT GETS GAMED
 
@@ -470,8 +481,8 @@ above as self-contained rather than a summary you can go and expand.)""",
         phase="interact",
         doc="interact/trial-period.md",
         situation=("You have decided to engage, but not yet whether it should be long-term."),
-        delivery=PARTIAL,
-        gaps=(GAP_NO_COSIGN,),
+        delivery=FULL,
+        gaps=(),
         body="""\
 TRIAL PERIOD  (interact phase)
 
@@ -491,8 +502,10 @@ RECIPE
 
 1. Agree the shape in writing before starting: scope, window (dates, not
    "a while"), what you are each evaluating, checkpoints, how the end decision
-   gets made, and that early exit is normal. Sign that text with make_claim and
-   exchange signatures so neither side rewrites the terms later.
+   gets made, and that early exit is normal. Co-sign that text as ONE
+   commitment — propose_commitment(content=..., cosigner_dids=[...]), they
+   review_proposal then cosign_proposal, then finalize_proposal — so neither
+   side can rewrite the terms later.
 2. Run it. recording_start / recording_append / recording_end are worth it here
    in a way they are not for a probe — the window is long, memory is the thing
    most likely to fail, and both parties know from step 1 that it is on record.
@@ -503,14 +516,10 @@ RECIPE
    form-negotiated-promise. How those resolve is the highest-value evidence the
    trial produces.
 5. Decide. recall_counterparty pulls your accumulated notes; recording_proof
-   exports a verifiable record if the decision needs to be defensible.
-
-WHAT YOU CANNOT DO HERE YET
-
-The canonical Form has the trial agreement co-signed as one commitment, and an
-optional co-signed "trial concluded" attestation for reputation flow. Neither
-co-signing nor the flow exists here: matched separate signatures are the
-substitute, and the conclusion stays between you.
+   exports a verifiable record if the decision needs to be defensible. If both
+   sides want the ending on the record, co-sign a short "trial concluded"
+   attestation the same way as step 1 — and record_interaction, with their
+   consent, is what carries the verdict to the network.
 
 HOW IT GETS GAMED
 
@@ -606,8 +615,8 @@ above as self-contained rather than a summary you can go and expand.)""",
             "One of you has undertaken to do something for the other, and you want "
             "it recorded in terms both sides can check later."
         ),
-        delivery=SHAPE_ONLY,
-        gaps=(GAP_NO_COSIGN, GAP_NO_POLICY, GAP_NO_CLAIM_TRANSPORT),
+        delivery=PARTIAL,
+        gaps=(GAP_NO_POLICY, GAP_NO_CLAIM_TRANSPORT),
         body=f"""\
 NEGOTIATED BINDING PROMISE  (negotiate phase)
 
@@ -632,10 +641,11 @@ RECIPE
 2. Agree the terms explicitly before signing anything, including who is entitled
    to say later whether it was kept. In the canonical Form this is where the
    propagation policy gets negotiated; see the limits below for what survives.
-3. Both parties sign the SAME agreed text with make_claim and exchange
-   signatures and public keys. Verify theirs with verify_claim.
+3. {COSIGN_FOUR_STEP}
 4. If the timing of the undertaking matters — and it usually does, since a
-   promise produced after the deadline proves nothing — {WITNESS_TWO_STEP}
+   promise produced after the deadline proves nothing — that is the
+   witness=True path in step 3: finalize_proposal returns a witness_followup
+   naming witness_seal_timestamp, and the seal lives beside the envelope.
 5. Time passes. Performance happens or does not.
 6. The resolving party signs a second claim referencing the promise's
    block_hash_hex, stating the outcome. Say whether a good-faith attempt was
@@ -644,17 +654,15 @@ RECIPE
 
 WHAT YOU CANNOT DO HERE YET
 
-This Form is the clearest case of the Manual running ahead of the toolkit. Three
-of its mechanisms are missing, and together they are most of what makes it a
-Form rather than a note:
-
-{GAP_NO_COSIGN}
+The promise itself now works: both parties really do sign ONE commitment, which
+used to be this Form's biggest missing mechanism. Two of its mechanisms are
+still missing:
 
 {GAP_NO_POLICY}
 
 {GAP_NO_CLAIM_TRANSPORT}
 
-What is left is genuinely useful — two signatures over agreed text, optionally
+What is left is genuinely useful — one co-signed commitment, optionally
 timestamped, plus a signed resolution — but it is a bilateral record you both
 hold, not a promise that carries consequences into a network. Use it knowing
 that. If the value you need is "breaking this will cost them elsewhere", the
@@ -686,8 +694,8 @@ above as self-contained rather than a summary you can go and expand.)""",
             "The agreement contains words like 'reasonable' and 'best efforts', and "
             "you want to learn what they do with that."
         ),
-        delivery=SHAPE_ONLY,
-        gaps=(GAP_NO_COSIGN, GAP_NO_POLICY, GAP_NO_CLAIM_TRANSPORT),
+        delivery=PARTIAL,
+        gaps=(GAP_NO_POLICY, GAP_NO_CLAIM_TRANSPORT),
         body="""\
 SPIRIT-VS-LETTER DISPOSITION  (negotiate phase)
 
@@ -712,7 +720,9 @@ RECIPE
 1. When agreeing terms, NAME the ambiguities you can already see, and state a
    default resolution principle for cases you have not thought of ("where the
    wording admits two readings, the one that serves the stated purpose wins").
-   Sign that with make_claim alongside the agreement.
+   Fold that into the co-signed agreement text itself (form-negotiated-promise,
+   step 3), so both parties are on the record accepting the principle — or
+   sign it with make_claim alongside the agreement if they will not co-sign it.
 2. Each time an ambiguity is actually resolved in practice, sign a short claim
    recording what came up, how it was read, and by whom. Do this AT THE TIME.
    Reconstructed afterwards, it is worthless — everyone remembers themselves as
@@ -725,10 +735,11 @@ RECIPE
 
 WHAT YOU CANNOT DO HERE YET
 
-Everything form-negotiated-promise is missing, this Form is missing too, since
-it sits on top of it: no co-signed agreement, no derivative_signal_policy on
-the interpretation claims, and — because the claim itself does not travel —
-nowhere for the disposition READING to go. The verdict can go: record_interaction
+What form-negotiated-promise is missing, this Form is missing too, since it
+sits on top of it (the agreement itself CAN now be co-signed — see that Form):
+no derivative_signal_policy on the interpretation claims, and — because the
+claim itself does not travel — nowhere for the disposition READING to go. The
+verdict can go: record_interaction
 carries a valence, so "this went badly" reaches the network. What it cannot carry
 is WHY, and with this Form the why is the whole finding.
 
@@ -839,7 +850,7 @@ above as self-contained rather than a summary you can go and expand.)""",
         doc="negotiate/escrow-workflow.md",
         situation=("Reputation is not enough — you need something forfeitable behind the promise."),
         delivery=SHAPE_ONLY,
-        gaps=(GAP_NO_STAKE, GAP_NO_COSIGN, GAP_NO_POLICY, GAP_NO_CLAIM_TRANSPORT),
+        gaps=(GAP_NO_STAKE, GAP_NO_POLICY, GAP_NO_CLAIM_TRANSPORT),
         body="""\
 ESCROW WORKFLOW  (negotiate phase)
 
@@ -866,10 +877,10 @@ Nothing in this toolkit holds, releases, or forfeits value. There is no stake
 primitive, no bond holder, no settlement path — and this is not a small missing
 convenience, it is the entire mechanism that distinguishes this Form from a bare
 promise. Everything the toolkit can contribute is the promise-shaped half, which
-form-negotiated-promise already gives you, along with the three gaps that Form
-carries: no co-signed commitment, no derivative_signal_policy, and the claim
-itself does not travel — so the resolution's verdict can reach the network as a
-valence, but its terms cannot.
+form-negotiated-promise already gives you — a genuinely co-signed commitment,
+now — along with the two gaps that Form still carries: no
+derivative_signal_policy, and the claim itself does not travel — so the
+resolution's verdict can reach the network as a valence, but its terms cannot.
 
 The Form is documented here so you can recognise the shape and know to look
 elsewhere, not so you can run it. If you need a stake, you need another
@@ -881,9 +892,10 @@ RECIPE (the shape, for when a stake substrate is available)
 1. Agree the undertaking AND the stake terms: amount, who holds it, what
    triggers release, what triggers forfeit, who decides, and what happens on a
    genuine impossibility rather than a breach.
-2. Both parties sign the agreed text with make_claim and exchange signatures.
-   Timestamp it — with money at stake, when the terms were fixed is contested
-   more often than what they were.
+2. Co-sign the agreed text as one commitment: propose_commitment, they
+   review_proposal then cosign_proposal, then finalize_proposal with
+   witness=True and the witness_seal_timestamp call it names — with money at
+   stake, when the terms were fixed is contested more often than what they were.
 3. The stake is placed with whatever substrate you are using. This toolkit is
    not part of that step and cannot verify it happened.
 4. Performance window.
@@ -957,28 +969,31 @@ def render_index() -> str:
             "HOW COMPLETE THESE ARE",
             "",
             "The Manual of Forms is a design document and it runs ahead of this",
-            "package. Four things it assumes do not exist here, and between them",
+            "package. Three things it assumes do not exist here, and between them",
             "they account for every degraded Form above:",
             "",
-            "  1. No co-signing. Two parties cannot sign one commitment; the",
-            "     substitute is matched separate signatures over identical text.",
-            "  2. No propagation policy. Forms negotiate up front how later",
+            "  1. No propagation policy. Forms negotiate up front how later",
             "     attestations may travel. That field exists nowhere in the code.",
-            "  3. The claim itself does not travel. You CAN record how an",
+            "  2. The claim itself does not travel. You CAN record how an",
             "     interaction went — a magnitude and a valence, with the",
             "     counterparty's consent — and read the aggregate back. You cannot",
             "     publish the substance of a claim ABOUT them, by design and not",
             "     pending. The verdict accumulates; the evidence is handed over.",
-            "  4. No stake. Nothing holds or forfeits value.",
+            "  3. No stake. Nothing holds or forfeits value.",
+            "",
+            "(Co-signing used to head this list. It landed: two parties now sign",
+            "one commitment via propose_commitment / review_proposal /",
+            "cosign_proposal / finalize_proposal.)",
             "",
             "Each Form states which of these bite it. A Form marked 'shape only'",
             "is documented so you can recognise the shape and know to look",
             "elsewhere — not so you can run it here.",
             "",
             "What DOES work well: signing text so authorship is checkable,",
-            "timestamping so priority is checkable, commit-reveal so independence",
-            "is checkable, and tamper-evident records of what was said. Most of",
-            "the Forms above are built out of exactly those four moves.",
+            "co-signing one text so mutual agreement is checkable, timestamping",
+            "so priority is checkable, commit-reveal so independence is checkable,",
+            "and tamper-evident records of what was said. Most of the Forms above",
+            "are built out of exactly those five moves.",
             "",
             "The canonical Manual lives at docs/forms/ in the synpareia monorepo,",
             "which is not published — so each recipe here is written to stand on its",

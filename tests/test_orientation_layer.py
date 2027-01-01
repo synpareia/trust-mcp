@@ -49,6 +49,25 @@ def test_start_here_is_what_orient_actually_returns(app_ctx) -> None:  # noqa: A
     assert all(isinstance(k, str) and isinstance(v, str) for k, v in returned.items())
 
 
+def test_a_denied_tool_is_pre_explained_on_both_filter_proof_surfaces(app_ctx) -> None:  # noqa: ANN001
+    """#163: curated deployments deny tools with a call-time harness hook the
+    server never sees — the tool stays listed and callable, and the denial reads
+    as breakage (a live agent concluded exactly that, three times). The server
+    cannot detect the filter, so the note must be UNCONDITIONAL on the two
+    surfaces that always reach the agent: the server INSTRUCTIONS and orient().
+    """
+    from synpareia_trust_mcp.app import INSTRUCTIONS
+
+    ctx, _ = app_ctx
+    note = orient(ctx)["if_a_tool_is_denied"]
+    assert "not a malfunction" in note
+    assert "operator" in note
+
+    text = INSTRUCTIONS.lower()
+    assert "denied call" in text
+    assert "reduced, not" in text and "broken" in text
+
+
 @pytest.mark.parametrize(
     "situation", sorted(set(START_HERE) - _META_SITUATIONS), ids=lambda s: s[:40]
 )

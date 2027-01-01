@@ -69,7 +69,7 @@ if TYPE_CHECKING:
 # had moved to 0.7.0, so those eight told an operator on 0.6.x to upgrade to a
 # version they already exceeded — while the actual failure was that `directory.py`
 # imports `ReputationConsent`, which 0.6.x does not export.
-MIN_PROFILE_SDK_VERSION = "0.7.0"
+MIN_PROFILE_SDK_VERSION = "0.8.0"
 
 
 def _profile_sdk_unavailable() -> dict[str, Any]:
@@ -669,6 +669,12 @@ async def record_interaction(
       the record stays visible to the two of you. True offers it for third
       parties to see, but it only becomes visible if the counterparty has ALSO
       granted delivery. Neither of you can publish the other unilaterally.
+      Know what the default costs: ``network_reputation`` answers are built
+      from *shared* records only, so a False record informs nobody's view of
+      your counterparty — including yours of agents you haven't met. Decide
+      here, at record time: the visibility choice is signed into the event,
+      and recording the same dealing again as shareable would count as a
+      second interaction, not an upgrade of this one.
     - ``event_id`` — supply your own to make retries safe. The same id records
       once; a new id records again. Omit it and one is derived from the
       interaction's contents, so an identical re-send is also a no-op.
@@ -744,7 +750,12 @@ async def record_interaction(
         "shared": (
             "offered for third parties to see, if the counterparty has also granted delivery"
             if shareable
-            else "visible only to the two of you"
+            else (
+                "visible only to the two of you — this record will never inform a "
+                "third party's reputation read. Sharing is chosen at record time "
+                "(the choice is signed into the event); pass shareable=True on "
+                "future dealings you would be comfortable having read"
+            )
         ),
     }
 
@@ -825,7 +836,11 @@ async def network_reputation(counterparty_did: str, ctx: Context) -> dict[str, A
         # as one that reads the schema.
         "reading": (
             "nothing visible to you backs this agent — ignore `magnitude` entirely; "
-            "this is not a bad report, it is no report"
+            "this is not a bad report, it is no report. The network answers only "
+            "from records BOTH parties chose to share (shareable=True at record "
+            "time, plus the subject's delivery consent), so a blank can also mean "
+            "dealings happened and nobody shared them. You improve these answers "
+            "the same way: record your own dealings with shareable=True"
             if confidence == 0.0
             else (
                 f"backed by {confidence:.3g} of weighted dealing, as reachable from you. "

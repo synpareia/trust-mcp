@@ -4,8 +4,9 @@ The Forms are recipes: they tell an agent which calls to make, in order. That
 makes a wrong tool name in a Form body categorically worse than a wrong tool
 name in prose — the agent follows it, the call fails, and it fails in front of
 a counterparty mid-interaction. The Manual of Forms these are distilled from
-specifies primitives that do NOT exist on this surface (co-signed commitments,
-``derivative_signal_policy``, stakes), so the risk is concrete and was
+specifies primitives that do NOT exist on this surface
+(``derivative_signal_policy``, stakes — co-signed commitments were on this
+list until the cosign tools landed), so the risk is concrete and was
 introduced by this very slice.
 
 ``test_every_tool_named_in_a_recipe_actually_exists`` is therefore the
@@ -26,7 +27,6 @@ from synpareia_trust_mcp.forms import (
     FORMS,
     FULL,
     GAP_NO_CLAIM_TRANSPORT,
-    GAP_NO_COSIGN,
     GAP_NO_POLICY,
     GAP_NO_STAKE,
     render_index,
@@ -69,7 +69,8 @@ _PARAMETER_NAMES = frozenset(
         "claim_type",  # verify_claim param
         "commitment_hash",  # prove_independence response
         "nonce_b64",  # prove_independence response
-        "witness_followup",  # make_claim response field
+        "witness_followup",  # make_claim / finalize_proposal response field
+        "cosigner_dids",  # propose_commitment param
         "derivative_signal_policy",  # named precisely because it does NOT exist
     }
 )
@@ -187,7 +188,7 @@ def test_learnable_is_the_union_and_has_no_key_collisions() -> None:
 # Honesty about limits
 # ---------------------------------------------------------------------------
 
-_ALL_GAPS = (GAP_NO_COSIGN, GAP_NO_POLICY, GAP_NO_CLAIM_TRANSPORT, GAP_NO_STAKE)
+_ALL_GAPS = (GAP_NO_POLICY, GAP_NO_CLAIM_TRANSPORT, GAP_NO_STAKE)
 
 
 @pytest.mark.parametrize("form", FORMS, ids=lambda f: f.key)
@@ -231,10 +232,26 @@ def test_a_degraded_form_says_so_where_it_can_be_seen(form) -> None:
     assert "WHAT YOU CANNOT DO HERE YET" in form.body or "DOES NOT WORK HERE" in form.body
 
 
-def test_the_index_states_all_four_structural_gaps() -> None:
+def test_the_index_states_all_three_structural_gaps() -> None:
     index = render_index()
-    for phrase in ("co-signing", "propagation policy", "does not travel", "stake"):
+    for phrase in ("propagation policy", "does not travel", "stake"):
         assert phrase in index, f"index does not mention the {phrase!r} gap"
+
+
+def test_the_index_says_cosigning_works_rather_than_listing_it_as_a_gap() -> None:
+    """Co-signing came OFF the gap list when the cosign tools landed (B1).
+
+    The index must now present it on the works side — an agent told the gap
+    still exists would fall back to the weaker matched-signatures workaround
+    the tools were built to replace.
+    """
+    index = render_index()
+    assert "What DOES work well" in index
+    works_half = index.split("What DOES work well", 1)[1]
+    assert "co-signing" in works_half, "co-signing is not listed among what works"
+    assert "matched separate signatures" not in index, (
+        "the index still teaches the pre-cosign workaround as the current state"
+    )
 
 
 def test_no_surface_still_says_reputation_is_read_only() -> None:
@@ -249,7 +266,7 @@ def test_no_surface_still_says_reputation_is_read_only() -> None:
     Both halves now exist, so the claim is checked for ABSENCE. Any surface an
     agent reads must not tell them the network cannot be written to or read from.
     The residual constraint is real but narrower — the claim's SUBSTANCE cannot be
-    published — and `test_the_index_states_all_four_structural_gaps` above is what
+    published — and `test_the_index_states_all_three_structural_gaps` above is what
     holds the surface to still saying that much.
     """
     surfaces = {f"form:{form.key}": form.body for form in FORMS}

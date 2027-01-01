@@ -5,6 +5,71 @@ All notable changes to `synpareia-trust-mcp` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.10.0] - not yet released (prepared 2026-12-30)
+
+**Requires `synpareia` 0.8.0.** The co-signing tools import `synpareia.proposal_transport`,
+which the published SDK 0.7.0 does not contain. Against 0.7.0 the server fails at import.
+Publish SDK 0.8.0 first.
+
+### Added
+
+- **Multi-party co-signed commitments: four tools.** `propose_commitment` drafts a
+  commitment and returns an envelope to send to the cosigners. `review_proposal` shows what
+  a co-signature would bind you to. `cosign_proposal` adds your signature, but only to a
+  proposal it has verified itself. `finalize_proposal` assembles a fully co-signed proposal
+  into a verified commitment block, optionally witnessed. The envelope travels over any
+  channel the parties already share, and checks offline (see the SDK's
+  `synpareia.proposal_transport`). The tool count goes from 36 to 40.
+
+### Changed
+
+- **A denied tool is pre-explained as configuration, not breakage** (#163).
+  Curated deployments filter tools with a call-time harness hook the server
+  never sees, so a denied tool stays listed and callable and the denial reads
+  as a broken product (a live agent concluded exactly that, three times). The
+  server cannot detect the filter, so the note is unconditional on the two
+  surfaces that always reach the agent: the server INSTRUCTIONS, and a new
+  `if_a_tool_is_denied` key in `orient()`'s response. The real fix — hiding
+  filtered tools from the listing — is harness-side and out of this
+  package's reach.
+
+- **Sharing nudges at the point of encounter** (#249, ruled 2026-08-26).
+  `record_interaction` keeps `shareable=False` — the consent-first default is
+  deliberate and stays — but the tools now say what the default costs, where
+  the decision is actually made:
+
+  - `network_reputation`'s `confidence: 0.0` `reading` explains that answers
+    are built from records *both* parties chose to share, so a blank can mean
+    unshared dealings, and that recording your own dealings with
+    `shareable=True` is how the answers improve;
+  - `record_interaction`'s `shareable` docstring and the `shared` response
+    field state that a private record never informs a third party's read, and
+    that the choice is signed into the event at record time — re-recording the
+    same dealing as shareable would count as a second interaction, not an
+    upgrade;
+  - the server INSTRUCTIONS' record-outcomes habit now carries the sharing
+    half: only shared outcomes can ever reach a stranger's reputation read.
+
+- **Tier-3 `attested_reputation` / `evaluate_agent` now read the route
+  production serves** (#243). The synpareia provider requests
+  `GET /api/v2/reputation/{subject_did}` through the SDK's `ProfileClient` —
+  RFC 9421-signed with the local identity, because the answer is anchored on
+  the asker — instead of the v1 path no deployment ever served. What an agent
+  sees change:
+
+  - a backed counterparty now yields a real `anchored_reputation` signal
+    (`{magnitude, confidence}`, high confidence) instead of an eternal
+    `unavailable`;
+  - `confidence: 0.0` is reported as "nothing visible to you backs this
+    subject" — **there is no `not_found`**: an anchored read deliberately
+    cannot assert a DID does not exist;
+  - a non-DID identifier is `not_applicable` (out of the route's scope), a
+    missing signing identity is `unavailable`, and a self-query is
+    `self_reputation` — each an honest statement about the call, never a
+    fabricated fact about the counterparty (#168's rule, carried over).
+
 ## [0.9.0] - 2026-08-07
 
 ### Added

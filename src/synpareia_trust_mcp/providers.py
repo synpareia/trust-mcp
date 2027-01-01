@@ -316,14 +316,46 @@ async def query_moltrust(identifier: str, api_key: str) -> list[TrustSignal]:
     return signals
 
 
-async def query_synpareia_network(identifier: str, network_url: str) -> list[TrustSignal]:
-    """Query the synpareia network for verified interaction history.
+def _make_profile_client(network_url: str) -> Any:
+    """Build the SDK client the anchored read goes through.
 
-    Returns the highest-confidence signals: based on cryptographic proof,
-    not self-reported data.
+    A module-level factory for the same reason `_make_http_client` is one: the
+    contract suite (`tests/contract/test_mcp_service_routes.py`) swaps it for a
+    client whose transport records the request, so the PATH this provider
+    causes to be constructed is under test against the real routing table —
+    not a hand-written expectation.
+    """
+    from synpareia.profile import ProfileClient
+
+    return ProfileClient(network_url)
+
+
+async def query_synpareia_network(
+    identifier: str,
+    network_url: str,
+    *,
+    asker_did: str | None = None,
+    asker_private_key: bytes | None = None,
+) -> list[TrustSignal]:
+    """Query the synpareia directory's anchored reputation read.
+
+    Calls ``GET /api/v2/reputation/{subject_did}`` via the SDK's
+    ``ProfileClient`` — RFC 9421-signed, because the answer is anchored on
+    the ASKER: the walk starts from ``asker_did``, so two askers legitimately
+    get different numbers for the same subject. That is why this function
+    needs the local identity: an unauthenticated caller has no vantage point
+    for the network to answer from. (This replaces the v1
+    ``/api/v1/agents/{id}/reputation`` request that no deployment ever
+    served — task #243; the honesty rules from #168 carry over.)
+
+    The response is a collapsed ``{subject, magnitude, confidence}``.
+    ``confidence`` is accumulated backing weight, not a probability, and
+    ``0.0`` means *nothing visible to you backs this subject* — which says
+    nothing about whether the subject exists. There is no ``not_found`` here
+    by design: an anchored read cannot assert global absence.
     """
     try:
-        safe_id = _validate_identifier(identifier)
+        _validate_identifier(identifier)
     except ValueError as e:
         return [
             TrustSignal(
@@ -335,51 +367,121 @@ async def query_synpareia_network(identifier: str, network_url: str) -> list[Tru
             )
         ]
 
-    signals: list[TrustSignal] = []
+    if not identifier.startswith("did:synpareia:"):
+        #: An honest scope no-op, not a finding: the directory answers about
+        #: synpareia DIDs only. Provider-scoped IDs and opaque handles are
+        #: Tier-1/2 territory.
+        return [
+            TrustSignal(
+                provider="synpareia",
+                signal_type="lookup",
+                value="not_applicable",
+                confidence="low",
+                detail=(
+                    "The synpareia anchored read answers about `did:synpareia:` "
+                    f"subjects only; '{identifier}' is not one. Carries no "
+                    "information about the counterparty."
+                ),
+            )
+        ]
+
+    if asker_did is None or asker_private_key is None:
+        #: Belt-and-suspenders: both MCP call sites pass the profile that
+        #: `ensure_profile()` builds unconditionally at startup, so this branch
+        #: has no reachable production path today. It exists for direct library
+        #: callers and for the signature's own honesty — the parameters are
+        #: optional, so the None case must answer something true.
+        return [
+            TrustSignal(
+                provider="synpareia",
+                signal_type="lookup",
+                value="unavailable",
+                confidence="low",
+                detail=(
+                    "The synpareia reputation read is anchored on the asker and "
+                    "must be signed, and no signing identity was available for "
+                    "this call — nothing was learned about "
+                    f"'{identifier}'. This is NOT a statement that the "
+                    "counterparty has no record. Carries no information either way."
+                ),
+            )
+        ]
+
+    if identifier == asker_did:
+        return [
+            TrustSignal(
+                provider="synpareia",
+                signal_type="lookup",
+                value="self_reputation",
+                confidence="low",
+                detail=(
+                    "Cannot ask the network about yourself from your own vantage "
+                    "point — the anchored walk runs outward from you. Your own "
+                    "view of yourself is your local record."
+                ),
+            )
+        ]
 
     try:
-        async with _make_http_client() as client:
-            status, data = await _fetch_json(
-                client,
-                f"{network_url.rstrip('/')}/api/v1/agents/{safe_id}/reputation",
+        client = _make_profile_client(network_url)
+    except ImportError:
+        #: Belt-and-suspenders like the identity branch above: `synpareia` is a
+        #: hard dependency of this package, so a failing import means a broken
+        #: environment rather than a supported configuration.
+        return [
+            TrustSignal(
+                provider="synpareia",
+                signal_type="error",
+                value="unavailable",
+                confidence="low",
+                detail=(
+                    "The synpareia profile SDK is not importable at the version "
+                    "this package declares, so the anchored read could not be "
+                    "made. Carries no information about the counterparty."
+                ),
             )
-            if status == 404 or data is None:
-                #: A 404 HERE MEANS THE ROUTE IS ABSENT, NOT THAT THE AGENT IS UNKNOWN.
-                #:
-                #: No deployment serves the route this function requests, and production
-                #: serves no reputation read at all. `/api/v1/agents/{id}/reputation`
-                #: (what this function requests) is defined by no router; the nearest real
-                #: route, `/api/v1/verify/{profile_id}`, sits behind ENABLE_LEGACY_SURFACES
-                #: and is off in production; and the v2 surface has no reputation read at
-                #: all — that is the A2 gap. Verified live: both v1 paths return 404 while
-                #: `/api/v2/profiles/{did}` returns 200.
-                #:
-                #: So every 404 today is "this deployment serves no reputation", and
-                #: reporting it as `not_found` at HIGH confidence stated a positive fact
-                #: about the counterparty — "No synpareia network record for X" — that was
-                #: derived from a request nothing answers. An asking agent could not tell
-                #: that apart from a real, considered "we looked and there is nothing",
-                #: which is the whole value of the tier. The guide already said so in prose
-                #: while the machine-readable signal said the opposite.
-                #:
-                #: When the read route lands it must answer 200 with a shape, the way the
-                #: directory's own v2 endpoint does — it returns 200 + `exists: false` for
-                #: an unknown DID precisely so that absence is an ANSWER and not a hole.
-                #: Then `not_found` becomes reachable through the branch below, on evidence.
-                return [
-                    TrustSignal(
-                        provider="synpareia",
-                        signal_type="lookup",
-                        value="unavailable",
-                        confidence="low",
-                        detail=(
-                            "No reputation read endpoint is deployed on this synpareia "
-                            "directory, so nothing was learned about "
-                            f"'{identifier}' — this is NOT a statement that the "
-                            "counterparty has no record. Carries no information either way."
-                        ),
-                    )
-                ]
+        ]
+
+    try:
+        async with client:
+            result = await client.get_reputation(
+                subject_did=identifier,
+                asker_did=asker_did,
+                private_key=asker_private_key,
+            )
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 404:
+            #: A 404 HERE MEANS THE ROUTE IS ABSENT ON THIS DIRECTORY — a
+            #: pre-2026-08-19 build, or a self-hosted instance without the v2
+            #: surface. It is a deployment fact, never a statement about the
+            #: counterparty (#168's rule, unchanged by the re-point).
+            return [
+                TrustSignal(
+                    provider="synpareia",
+                    signal_type="lookup",
+                    value="unavailable",
+                    confidence="low",
+                    detail=(
+                        "No reputation read endpoint is deployed on this synpareia "
+                        "directory, so nothing was learned about "
+                        f"'{identifier}' — this is NOT a statement that the "
+                        "counterparty has no record. Carries no information either way."
+                    ),
+                )
+            ]
+        return [
+            TrustSignal(
+                provider="synpareia",
+                signal_type="error",
+                value="unavailable",
+                confidence="low",
+                detail=(
+                    f"Synpareia directory refused the read (HTTP "
+                    f"{e.response.status_code}). Carries no information about "
+                    "the counterparty."
+                ),
+            )
+        ]
     except httpx.HTTPError as e:
         return [
             TrustSignal(
@@ -390,44 +492,46 @@ async def query_synpareia_network(identifier: str, network_url: str) -> list[Tru
                 detail=f"Synpareia network error: {type(e).__name__}",
             )
         ]
-
-    #: An AFFIRMATIVE absence — the service answered, and its answer is "no record". This
-    #: is the branch `not_found` belongs in: it rests on a response, so "high" is earned.
-    #: `exists`/`found` mirror the directory's v2 fixed-shape convention, where an unknown
-    #: DID is a 200 carrying `exists: false` rather than a 404.
-    if data.get("exists") is False or data.get("found") is False:
+    except (TypeError, ValueError) as e:
+        #: The SDK validates both DIDs before the request and the body after it
+        #: — `ValueError` for a dict body failing the shape rules (finite
+        #: numbers, subject echo), `TypeError` from `_ensure_dict` when the 200
+        #: body is not a JSON object at all. Either failure is a malformed
+        #: input or a malformed answer — not a fact about the counterparty.
+        #: (Review catch on this PR: the TypeError arm was missing, and it
+        #: would have broken the tool's never-raises contract on a broken or
+        #: hostile directory.)
         return [
             TrustSignal(
                 provider="synpareia",
-                signal_type="lookup",
-                value="not_found",
-                confidence="high",
-                detail=f"The synpareia directory answered: no record for '{identifier}'.",
+                signal_type="error",
+                value="invalid_response" if "response" in str(e).lower() else "invalid_identifier",
+                confidence="low",
+                detail=str(e)[:200],
             )
         ]
 
-    signals.append(
+    magnitude = _safe_number(result.get("magnitude"))
+    confidence = _safe_number(result.get("confidence"))
+    backed = confidence is not None and confidence > 0.0
+    return [
         TrustSignal(
             provider="synpareia",
-            signal_type="verified_interactions",
-            value={
-                "count": _safe_int(data.get("interaction_count"), 0),
-                "average_quality": _safe_number(data.get("average_quality")),
-                "proof_of_thought_pass_rate": _safe_number(data.get("pot_pass_rate")),
-            },
+            signal_type="anchored_reputation",
+            value={"magnitude": magnitude, "confidence": confidence},
             confidence="high",
-            detail="Verified interaction history with cryptographic proof.",
+            detail=(
+                (
+                    f"Backed by {confidence:.3g} of weighted dealing as reachable from "
+                    "your DID; magnitude is the backing-weighted mean valence in "
+                    "[-1, 1]. Advisory — run it through your own trust reasoning."
+                )
+                if backed
+                else (
+                    "The directory answered: nothing visible to you backs this "
+                    "subject. Ignore `magnitude` — this is not a bad report, it is "
+                    "no report, and it does not say whether the subject exists."
+                )
+            ),
         )
-    )
-    if "reputation_score" in data:
-        signals.append(
-            TrustSignal(
-                provider="synpareia",
-                signal_type="reputation_score",
-                value=_safe_number(data.get("reputation_score")),
-                confidence="high",
-                detail="Synpareia network reputation score (EigenTrust-based).",
-            )
-        )
-
-    return signals
+    ]

@@ -125,6 +125,12 @@ class TestMCPServerSetup:
         #     delete_profile_history, delete_profile) = 33
         # + 2 (A0/A1: set_reputation_consent, record_interaction) = 35
         # + 1 (A2: network_reputation) = 36
+        # + 3 (B1 slice 2: propose_commitment, review_proposal,
+        #     cosign_proposal) = 39
+        # + 1 (B1 slice 3: finalize_proposal — assembly is where every
+        #     signature is re-verified, and the witness follow-up is what
+        #     lifts a bilateral commitment to the same Tier-3 assurance a
+        #     unilateral claim gets) = 40
         #
         # NOTE this moves AGAINST the standing consolidation goal (33 -> ~28),
         # deliberately.
@@ -146,7 +152,13 @@ class TestMCPServerSetup:
         # purpose — this one is anchored on the caller's own position and serves
         # a collapsed pair, and merging the two would mean flattening that
         # distinction into an undifferentiated "reputation" surface.
-        assert tool_count == 36, f"Expected 36 tools, got {tool_count}"
+        # The B1 co-sign trio is the counterparty transport the paragraph
+        # above said we did not have. It is three tools, not one, because
+        # review and cosign are distinct acts with distinct safety rules
+        # (review shows what a signature binds; cosign enforces
+        # verify-before-sign itself, trusting no prior call) — see
+        # docs/explorations/cosign-transport.md H1/H2.
+        assert tool_count == 40, f"Expected 40 tools, got {tool_count}"
 
 
 class TestMCPLifespan:
@@ -183,4 +195,4 @@ class TestEntryPoint:
         """Package metadata should be accessible."""
         import synpareia_trust_mcp
 
-        assert synpareia_trust_mcp.__version__ == "0.9.0"
+        assert synpareia_trust_mcp.__version__ == "0.10.0"

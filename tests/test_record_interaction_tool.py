@@ -446,6 +446,39 @@ class TestTheResponseSaysWhatHappenedInWords:
         _with_client(monkeypatch, _FakeClient())
         assert _call(_ctx(tmp_path=tmp_path))["counterparty_did"] == _THEM
 
+    def test_a_private_record_says_it_never_informs_a_third_party(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    ) -> None:
+        """The #249 nudge (ruled 2026-08-26): the default stays False, so the
+        response must say what that choice cost and where the decision lives —
+        at record time, signed into the event."""
+        _with_client(monkeypatch, _FakeClient())
+        shared = _call(_ctx(tmp_path=tmp_path))["shared"]
+        assert "never inform" in shared
+        assert "shareable=True" in shared
+
+    def test_a_shared_record_does_not_carry_the_private_nudge(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    ) -> None:
+        """Positive control: the nudge fires on the private branch only."""
+        _with_client(monkeypatch, _FakeClient())
+        shared = _call(_ctx(tmp_path=tmp_path), shareable=True)["shared"]
+        assert "never inform" not in shared
+        assert "offered for third parties" in shared
+
+
+class TestTheInstructionsTeachTheSharingHalf:
+    def test_the_record_outcomes_habit_carries_the_sharing_half(self) -> None:
+        """The #249 nudge, at the filter-proof surface: INSTRUCTIONS is the one
+        text that reaches an agent even when every tool is denied, so the
+        record-outcomes habit there must say that only shared outcomes ever
+        reach a third party's reputation read."""
+        from synpareia_trust_mcp.app import INSTRUCTIONS
+
+        habit = INSTRUCTIONS.lower()
+        assert "shareable" in habit
+        assert "informs no one but the two of you" in habit
+
 
 def _raising_403(code: str | None) -> _FakeClient:
     """A client whose `submit_event` raises a 403 carrying `code` (or a bare

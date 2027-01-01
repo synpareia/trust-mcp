@@ -18,7 +18,7 @@ from tests.stubs.fixtures import (
 from tests.stubs.moltbook import DEFAULT_FIXTURES as MOLTBOOK_FIXTURES
 from tests.stubs.moltbook import make_moltbook_app
 from tests.stubs.moltrust import VALID_API_KEY, make_moltrust_app
-from tests.stubs.synpareia_network import make_synpareia_network_app
+from tests.stubs.synpareia_network import ALICE_DID, BOB_DID, make_synpareia_network_app
 
 
 def _run(coro):
@@ -120,7 +120,7 @@ class TestMoltrustStub:
 
 
 class TestSynpareiaNetworkStub:
-    def test_known_did_returns_interaction_history(self) -> None:
+    def test_unsigned_request_is_401_like_production(self) -> None:
         app = make_synpareia_network_app()
 
         async def go() -> httpx.Response:
@@ -128,27 +128,48 @@ class TestSynpareiaNetworkStub:
                 transport=httpx.ASGITransport(app=app),
                 base_url=SYNPAREIA_NETWORK_TEST_URL,
             ) as client:
-                return await client.get("/api/v1/agents/alice/reputation")
+                return await client.get(f"/api/v2/reputation/{ALICE_DID}")
+
+        resp = _run(go())
+        assert resp.status_code == 401
+        assert resp.json()["detail"]["code"] == "signature_missing"
+
+    def test_signed_request_returns_collapsed_pair(self) -> None:
+        app = make_synpareia_network_app()
+
+        async def go() -> httpx.Response:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url=SYNPAREIA_NETWORK_TEST_URL,
+            ) as client:
+                return await client.get(
+                    f"/api/v2/reputation/{ALICE_DID}",
+                    headers={"signature": "stub-presence-check"},
+                )
 
         resp = _run(go())
         assert resp.status_code == 200
         data = resp.json()
-        assert data["interaction_count"] == 54
-        assert data["reputation_score"] == 0.82
+        assert data == {"subject": ALICE_DID, "magnitude": 0.78, "confidence": 4.2}
 
-    def test_newcomer_has_null_signals(self) -> None:
+    def test_unknown_subject_is_200_confidence_zero_not_404(self) -> None:
+        """The real route's enumeration defence, mirrored: absence is an answer."""
         app = make_synpareia_network_app()
+        unknown = "did:synpareia:" + "f" * 64
 
         async def go() -> httpx.Response:
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url=SYNPAREIA_NETWORK_TEST_URL,
             ) as client:
-                return await client.get("/api/v1/agents/newcomer/reputation")
+                return await client.get(
+                    f"/api/v2/reputation/{unknown}",
+                    headers={"signature": "stub-presence-check"},
+                )
 
         resp = _run(go())
         assert resp.status_code == 200
-        assert resp.json()["interaction_count"] == 0
+        assert resp.json() == {"subject": unknown, "magnitude": 0.0, "confidence": 0.0}
 
 
 class TestMultiProviderRoutingViaMounts:
@@ -172,7 +193,10 @@ class TestMultiProviderRoutingViaMounts:
                     "https://api.moltrust.ch/v1/agents/bob/reputation",
                     headers={"Authorization": f"Bearer {VALID_API_KEY}"},
                 )
-                r3 = await client.get(f"{SYNPAREIA_NETWORK_TEST_URL}/api/v1/agents/bob/reputation")
+                r3 = await client.get(
+                    f"{SYNPAREIA_NETWORK_TEST_URL}/api/v2/reputation/{BOB_DID}",
+                    headers={"signature": "stub-presence-check"},
+                )
             return r1.status_code, r2.status_code, r3.status_code
 
         statuses = _run(go())

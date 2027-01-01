@@ -137,6 +137,20 @@ class TestTheReadingWarnsWhereItMatters:
         assert "ignore" not in reading
         assert "advisory" in reading
 
+    def test_zero_confidence_teaches_how_answers_get_backed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The #249 nudge (ruled 2026-08-26): the default-shareable=False world
+        means a blank answer is often unshared dealings, not no dealings. The
+        moment an agent reads a blank is the moment the sharing half of the
+        record-outcomes habit is teachable — so the reading must carry it."""
+        _with_client(
+            monkeypatch, _FakeClient({"subject": _THEM, "magnitude": 0.0, "confidence": 0.0})
+        )
+        reading = _call(_ctx())["reading"].lower()
+        assert "share" in reading, "the blank reading must explain the shared-records-only source"
+        assert "shareable=true" in reading, "and name the concrete way to contribute"
+
 
 class TestRefusals:
     def test_asking_about_yourself_is_refused_without_a_request(

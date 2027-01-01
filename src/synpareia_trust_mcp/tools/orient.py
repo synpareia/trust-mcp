@@ -305,6 +305,17 @@ def orient(ctx: Context) -> dict[str, Any]:
 
     return {
         "start_here": START_HERE,
+        # Unconditional, because the condition is invisible from here: curated
+        # deployments deny tools with a call-time harness hook the server never
+        # sees, so a denied tool stays listed and callable and the denial reads
+        # as breakage (a live agent concluded exactly that, three times — #163).
+        # The one thing this server CAN do is pre-explain the shape of that
+        # failure on the surfaces that always get through.
+        "if_a_tool_is_denied": (
+            "Some deployments allow only a subset of these tools, and the filter "
+            "acts at call time — a denied call is your operator's configuration, "
+            "not a malfunction. The tools that answer are fully functional."
+        ),
         "identity": identity,
         "services": services,
         "capabilities": {

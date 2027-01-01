@@ -1,4 +1,11 @@
-"""Fuzzing suite for every trust-toolkit tool.
+"""Fuzzing suite for trust-toolkit tools.
+
+Coverage is DERIVED, not claimed: `test_fuzz_coverage.py` compares the
+registered tool set against what this file actually calls, and fails on
+any tool that is neither fuzzed here nor pinned there as a dated known
+gap. (This docstring used to open "for every trust-toolkit tool" while
+21 of 39 registered tools went unexercised — the quantifier was false
+for over half the surface and nothing could tell.)
 
 The invariants under fuzz:
 
@@ -392,3 +399,93 @@ def test_witness_verify_seal_bad_hash_shapes(app_ctx, bad_hash) -> None:
         ctx=ctx,
     )
     assert _is_safe_result(result)
+
+
+# --- Co-sign tools (B1 slice 2) ---------------------------------------
+#
+# These three parse attacker-controlled transport envelopes, which makes
+# them the most fuzz-worthy surface in the toolkit: a crash here is a
+# counterparty-triggerable crash.
+
+
+class TestProposeCommitmentFuzz:
+    @FUZZ_SETTINGS
+    @given(content=_arbitrary_text(), did=_arbitrary_text())
+    def test_propose_commitment_never_crashes(self, app_ctx, content, did) -> None:
+        from synpareia_trust_mcp.tools.cosign import propose_commitment
+
+        ctx, _ = app_ctx
+        result = propose_commitment(content=content, cosigner_dids=[did], ctx=ctx)
+        assert _is_safe_result(result)
+
+
+class TestReviewProposalFuzz:
+    @FUZZ_SETTINGS
+    @given(encoded=_arbitrary_text())
+    def test_review_proposal_never_crashes(self, app_ctx, encoded) -> None:
+        from synpareia_trust_mcp.tools.cosign import review_proposal
+
+        ctx, _ = app_ctx
+        result = review_proposal(encoded=encoded, ctx=ctx)
+        assert _is_safe_result(result)
+
+    @FUZZ_SETTINGS
+    @given(garbage=_b64_like())
+    def test_prefixed_garbage_never_crashes(self, app_ctx, garbage) -> None:
+        from synpareia.proposal_transport import PROPOSAL_V1_PREFIX
+
+        from synpareia_trust_mcp.tools.cosign import review_proposal
+
+        ctx, _ = app_ctx
+        result = review_proposal(encoded=PROPOSAL_V1_PREFIX + garbage, ctx=ctx)
+        assert _is_safe_result(result)
+
+
+class TestCosignProposalFuzz:
+    @FUZZ_SETTINGS
+    @given(encoded=_arbitrary_text())
+    def test_cosign_proposal_never_crashes(self, app_ctx, encoded) -> None:
+        from synpareia_trust_mcp.tools.cosign import cosign_proposal
+
+        ctx, _ = app_ctx
+        result = cosign_proposal(encoded=encoded, ctx=ctx)
+        assert _is_safe_result(result)
+        # A fuzzed non-envelope must never yield a signature.
+        assert "ok" not in result
+
+    @FUZZ_SETTINGS
+    @given(tail=_b64_like())
+    def test_prefixed_garbage_is_never_signed(self, app_ctx, tail) -> None:
+        from synpareia.proposal_transport import PROPOSAL_V1_PREFIX
+
+        from synpareia_trust_mcp.tools.cosign import cosign_proposal
+
+        ctx, _ = app_ctx
+        result = cosign_proposal(encoded=PROPOSAL_V1_PREFIX + tail, ctx=ctx)
+        assert _is_safe_result(result)
+        assert "ok" not in result
+
+
+class TestFinalizeProposalFuzz:
+    @FUZZ_SETTINGS
+    @given(encoded=_arbitrary_text())
+    def test_finalize_proposal_never_crashes(self, app_ctx, encoded) -> None:
+        from synpareia_trust_mcp.tools.cosign import finalize_proposal
+
+        ctx, _ = app_ctx
+        result = finalize_proposal(encoded=encoded, ctx=ctx)
+        assert _is_safe_result(result)
+        # A fuzzed non-envelope must never assemble.
+        assert "ok" not in result
+
+    @FUZZ_SETTINGS
+    @given(tail=_b64_like())
+    def test_prefixed_garbage_never_assembles(self, app_ctx, tail) -> None:
+        from synpareia.proposal_transport import PROPOSAL_V1_PREFIX
+
+        from synpareia_trust_mcp.tools.cosign import finalize_proposal
+
+        ctx, _ = app_ctx
+        result = finalize_proposal(encoded=PROPOSAL_V1_PREFIX + tail, ctx=ctx)
+        assert _is_safe_result(result)
+        assert "ok" not in result

@@ -13,11 +13,14 @@ The wiring pattern:
    return the mounted client. Every provider call in the test process
    is now served in-process.
 
-Known URL contracts (MUST match providers.py):
+Known URL contracts (MUST match providers.py — and for the synpareia leg
+the coupling is also checked mechanically: tests/contract/
+test_mcp_service_routes.py binds the provider's constructed path against
+the real service routing table):
 
     moltbook: {moltbook_api_url}/api/v1/agents/{identifier}
     moltrust: https://api.moltrust.ch/v1/agents/{identifier}/reputation
-    synpareia: {network_url}/api/v1/agents/{identifier}/reputation
+    synpareia: {network_url}/api/v2/reputation/{subject_did}  (RFC 9421-signed)
 
 The conventional test URLs used for moltbook and synpareia are
 `http://moltbook.test` and `http://synpareia.test`. MolTrust's URL is
@@ -43,6 +46,19 @@ MOLTBOOK_TEST_URL = "http://moltbook.test"
 SYNPAREIA_NETWORK_TEST_URL = "http://synpareia.test"
 WITNESS_TEST_URL = "http://witness.test"
 MOLTRUST_API_KEY = VALID_API_KEY
+
+#: Deterministic asker identity for the signed synpareia leg. The stub checks
+#: signature PRESENCE only, so any Ed25519 seed works; deriving the DID from
+#: the key via the SDK keeps the pair internally consistent all the same.
+TEST_ASKER_SEED = b"\x01" * 32
+
+
+def make_test_asker():
+    """(did, private_key) for the anchored-read tests, derived via the SDK."""
+    import synpareia
+
+    profile = synpareia.from_private_key(TEST_ASKER_SEED)
+    return profile.id, profile.private_key
 
 
 @pytest.fixture()
@@ -113,6 +129,16 @@ def stub_providers(
         return httpx.AsyncClient(mounts=mounts, timeout=timeout)
 
     monkeypatch.setattr(providers, "_make_http_client", _make_client)
+
+    # The synpareia anchored read goes through the SDK's ProfileClient rather
+    # than the raw-httpx path, so it needs its own seam: same stub app,
+    # mounted as the client's transport.
+    from synpareia.profile import ProfileClient
+
+    def _make_profile_client(network_url: str) -> ProfileClient:
+        return ProfileClient(network_url, transport=httpx.ASGITransport(app=synpareia_network_app))
+
+    monkeypatch.setattr(providers, "_make_profile_client", _make_profile_client)
 
     return {
         "moltbook": moltbook_app,

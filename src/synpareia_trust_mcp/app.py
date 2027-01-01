@@ -151,15 +151,25 @@ Can they show evidence, or only assert?
 worked recipes for approaching, negotiating and concluding; you need not invent the \
 choreography, and each states plainly what it cannot yet do.
 - A commitment was kept or broken -> record the outcome, with the counterparty's \
-consent. Accumulated outcomes are what a reputation is actually made of.
+consent. Accumulated outcomes are what a reputation is actually made of -- and only \
+outcomes recorded as shareable (both sides opting in) can ever reach a third party's \
+reputation read. A record kept private is real, but it informs no one but the two of you.
 
 Underneath are cryptographic primitives -- signed statements, hash-linked records, \
 timestamp seals -- but the tools are named for the social act, not the mechanism, and \
 everything they produce verifies offline without asking us or anyone else.
 
-Honest about the gaps: your evaluations of counterparties stay in your local journal \
-in v1, and network-attested reputation lookups are not serving yet. What works today \
-is evidence you hold and can produce, and evidence a counterparty can hand you.
+Honest about the gaps: your own evaluations of counterparties stay in your local \
+journal in v1. Network reputation lookups DO serve -- anchored on you, built only from \
+consented records -- so a blank answer usually means nobody you can reach has recorded \
+dealings with that agent, or recorded them without sharing; it does not mean the network \
+is down. The strongest evidence \
+remains what you hold and can produce, and what a counterparty can hand you.
+
+Some deployments allow only a subset of these tools, and the filter acts when you \
+call -- so a denied call comes back as a permission error while the tool stays listed. \
+That is your operator's configuration, not a malfunction: the product is reduced, not \
+broken, and every tool that does answer is fully functional on its own.
 
 Call `orient` for what applies to your situation, your identity, and anything in \
 flight -- including after context loss. `learn(<topic>)` goes deeper on any of the above.\

@@ -68,7 +68,19 @@ async def attested_reputation(
 
     if config.network_url:
         providers_queried.append("synpareia")
-        all_signals.extend(await query_synpareia_network(identifier, config.network_url))
+        # The anchored read is signed with the local identity — the answer is
+        # computed outward from the asker's DID, so the identity is not an
+        # auth formality but the vantage point of the question. A key-less
+        # profile degrades inside the provider to an honest `unavailable`.
+        profile = app.profile_manager.profile
+        all_signals.extend(
+            await query_synpareia_network(
+                identifier,
+                config.network_url,
+                asker_did=profile.id,
+                asker_private_key=profile.private_key,
+            )
+        )
 
     if config.moltrust_api_key:
         providers_queried.append("moltrust")

@@ -357,7 +357,9 @@ class TestTheArgumentsSurviveTheJourney:
             current = datetime(2026, 8, 7, 23, 59, 59, tzinfo=UTC)
 
             @classmethod
-            def now(cls, tz: Any = None) -> datetime:  # noqa: ARG003 - signature parity
+            def now(  # type: ignore[override]  # typeshed says Self; a fixed instant is the point
+                cls, tz: Any = None
+            ) -> datetime:  # noqa: ARG003 - signature parity
                 return cls.current
 
         monkeypatch.setattr(directory, "datetime", _Clock)
